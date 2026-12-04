@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GPS Map Camera</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>GPS Map Camera Pro</title>
   <!-- Leaflet CSS for Interactive Mini Map -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -11,7 +13,8 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
     }
 
     body {
@@ -21,6 +24,8 @@
       flex-direction: column;
       height: 100dvh;
       overflow: hidden;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
     }
 
     /* Camera Viewport Container */
@@ -28,7 +33,7 @@
       position: relative;
       flex: 1;
       width: 100%;
-      background: #111;
+      background: #0a0a0a;
       overflow: hidden;
       display: flex;
       align-items: center;
@@ -41,6 +46,20 @@
       object-fit: cover;
     }
 
+    /* Shutter Flash Effect */
+    .flash-overlay {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 0.12s ease-out;
+    }
+    .flash-overlay.flash {
+      opacity: 0.85;
+    }
+
     /* Top Status Bar */
     .top-bar {
       position: absolute;
@@ -51,17 +70,18 @@
       justify-content: space-between;
       align-items: center;
       z-index: 20;
-      pointer-events: none;
+      gap: 8px;
     }
 
     .badge {
       background: rgba(0, 0, 0, 0.65);
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       padding: 6px 12px;
       border-radius: 20px;
       font-size: 12px;
       font-weight: 600;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       display: flex;
       align-items: center;
       gap: 6px;
@@ -78,26 +98,105 @@
       box-shadow: 0 0 8px #00e676;
     }
 
-    .compass-btn {
-      pointer-events: auto;
-      background: rgba(0, 0, 0, 0.65);
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .pill-btn {
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.25);
-      padding: 6px 12px;
+      padding: 6px 11px;
       border-radius: 20px;
-      font-size: 12px;
+      font-size: 11.5px;
+      font-weight: 600;
       cursor: pointer;
     }
 
-    /* Live GPS Stamp Overlay (Matches captured output) */
+    .pill-btn.active-mode {
+      background: rgba(0, 200, 83, 0.28);
+      border-color: #00e676;
+      color: #69f0ae;
+    }
+
+    /* Toast Notification for Auto-Save */
+    .toast {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(0, 200, 83, 0.92);
+      color: #000;
+      font-weight: 700;
+      font-size: 12.5px;
+      padding: 7px 16px;
+      border-radius: 20px;
+      z-index: 35;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      white-space: nowrap;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Lens Selector Bar (iPhone 0.5x / 1x / 2x / 5x) */
+    .lens-selector {
+      position: absolute;
+      bottom: 152px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 4px 6px;
+      border-radius: 24px;
+      display: flex;
+      gap: 6px;
+      z-index: 25;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .lens-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .lens-btn.active {
+      background: rgba(255, 213, 79, 0.25);
+      color: #ffd54f;
+      border: 1.5px solid #ffd54f;
+      transform: scale(1.06);
+    }
+
+    /* Live GPS Stamp Overlay */
     .gps-overlay {
       position: absolute;
-      bottom: 14px;
+      bottom: 12px;
       left: 12px;
       right: 12px;
-      background: rgba(15, 20, 28, 0.82);
+      background: rgba(15, 20, 28, 0.84);
       backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       border-radius: 12px;
       padding: 10px;
       display: flex;
@@ -108,8 +207,8 @@
 
     /* Mini Map Box */
     .mini-map-box {
-      width: 95px;
-      height: 115px;
+      width: 92px;
+      height: 112px;
       border-radius: 8px;
       overflow: hidden;
       border: 1.5px solid rgba(255, 255, 255, 0.35);
@@ -124,7 +223,6 @@
       z-index: 1;
     }
 
-    /* Hide Leaflet attribution inside tiny box to keep stamp clean */
     .leaflet-control-attribution,
     .leaflet-control-zoom {
       display: none !important;
@@ -177,44 +275,79 @@
 
     /* Bottom Camera Controls */
     .controls {
-      height: 95px;
+      height: 96px;
       background: #000;
       display: flex;
       align-items: center;
-      justify-content: space-around;
-      padding: 0 20px;
-      border-top: 1px solid #222;
+      justify-content: space-between;
+      padding: 0 26px;
+      border-top: 1px solid #1c1c1e;
     }
 
-    .ctrl-btn {
-      background: #1e1e1e;
-      color: #fff;
-      border: 1px solid #333;
-      width: 46px;
-      height: 46px;
-      border-radius: 50%;
+    /* Last Captured Thumbnail Preview */
+    .thumb-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      background: #1c1c1e;
+      border: 1.5px solid #3a3a3c;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
       cursor: pointer;
+      position: relative;
+    }
+
+    .thumb-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .thumb-count {
+      position: absolute;
+      bottom: 2px;
+      right: 2px;
+      background: rgba(0, 0, 0, 0.75);
+      color: #ffd54f;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 4px;
+      display: none;
     }
 
     .capture-btn {
-      width: 68px;
-      height: 68px;
+      width: 70px;
+      height: 70px;
       border-radius: 50%;
       background: #fff;
-      border: 4px solid #666;
+      border: 4px solid #636366;
       cursor: pointer;
       transition: transform 0.1s;
     }
 
     .capture-btn:active {
-      transform: scale(0.92);
+      transform: scale(0.91);
     }
 
-    /* Preview Modal after Photo Capture */
+    .ctrl-btn {
+      background: #1c1c1e;
+      color: #fff;
+      border: 1px solid #3a3a3c;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      cursor: pointer;
+    }
+
+    /* Fullscreen Gallery / Last Photo Modal */
     .preview-modal {
       position: fixed;
       inset: 0;
@@ -222,10 +355,23 @@
       z-index: 100;
       display: none;
       flex-direction: column;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
     }
 
     .preview-modal.open {
       display: flex;
+    }
+
+    .preview-header {
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #111;
+      font-size: 14px;
+      font-weight: 600;
     }
 
     .preview-img-container {
@@ -241,11 +387,10 @@
       max-width: 100%;
       max-height: 100%;
       border-radius: 8px;
-      box-shadow: 0 0 25px rgba(255, 255, 255, 0.1);
     }
 
     .preview-actions {
-      height: 80px;
+      height: 78px;
       display: flex;
       align-items: center;
       justify-content: space-evenly;
@@ -254,7 +399,7 @@
     }
 
     .action-btn {
-      padding: 12px 24px;
+      padding: 12px 22px;
       border-radius: 25px;
       font-size: 14px;
       font-weight: 600;
@@ -262,8 +407,13 @@
       cursor: pointer;
     }
 
-    .btn-retake {
+    .btn-close {
       background: #333;
+      color: #fff;
+    }
+
+    .btn-share {
+      background: #007aff;
       color: #fff;
     }
 
@@ -277,14 +427,29 @@
 
   <div class="camera-wrapper">
     <video id="video" autoplay playsinline muted></video>
+    <div class="flash-overlay" id="flashOverlay"></div>
 
     <!-- Top Status -->
     <div class="top-bar">
       <div class="badge">
         <div class="dot" id="gpsDot"></div>
-        <span id="gpsStatusText">Acquiring GPS...</span>
+        <span id="gpsStatusText">GPS...</span>
       </div>
-      <button class="compass-btn" id="compassPermBtn" onclick="requestCompassPermission()">🧭 Enable Compass</button>
+      <div class="top-actions">
+        <button class="pill-btn active-mode" id="autoSaveToggle" onclick="toggleAutoSave()">Auto-Save: ON</button>
+        <button class="pill-btn" id="compassPermBtn" onclick="requestCompassPermission()">🧭 Compass</button>
+      </div>
+    </div>
+
+    <!-- Toast Message -->
+    <div class="toast" id="toastMsg">✓ Photo Auto-Saved!</div>
+
+    <!-- iPhone Lens Selector (0.5x Ultra Wide, 1x Wide, 2x, 5x) -->
+    <div class="lens-selector" id="lensSelector">
+      <button class="lens-btn" data-zoom="0.5" onclick="selectLens(0.5)">0.5×</button>
+      <button class="lens-btn active" data-zoom="1" onclick="selectLens(1)">1×</button>
+      <button class="lens-btn" data-zoom="2" onclick="selectLens(2)">2×</button>
+      <button class="lens-btn" data-zoom="5" onclick="selectLens(5)">5×</button>
     </div>
 
     <!-- Live Stamp Overlay -->
@@ -311,19 +476,33 @@
 
   <!-- Camera Controls -->
   <div class="controls">
-    <button class="ctrl-btn" onclick="switchCamera()" title="Switch Camera">🔄</button>
+    <!-- Thumbnail of last captured photo -->
+    <div class="thumb-btn" onclick="openLastPhoto()" title="View Last Photo">
+      <span id="thumbPlaceholder" style="font-size:16px;color:#666;">🖼️</span>
+      <img id="lastThumbImg" alt="Last" />
+      <span class="thumb-count" id="photoCountBadge">0</span>
+    </div>
+
+    <!-- Shutter Button -->
     <button class="capture-btn" onclick="capturePhoto()" title="Take Photo"></button>
-    <button class="ctrl-btn" onclick="refreshAddress()" title="Refresh Location">📍</button>
+
+    <!-- Switch Front/Back Camera -->
+    <button class="ctrl-btn" onclick="switchCamera()" title="Switch Camera">🔄</button>
   </div>
 
-  <!-- Captured Photo Preview Modal -->
+  <!-- Last Photo Preview / Share Modal -->
   <div class="preview-modal" id="previewModal">
+    <div class="preview-header">
+      <span>Saved GPS Photo</span>
+      <span id="modalFilename" style="font-size:11px;color:#aaa;"></span>
+    </div>
     <div class="preview-img-container">
       <img id="capturedImage" alt="GPS Stamped Photo" />
     </div>
     <div class="preview-actions">
-      <button class="action-btn btn-retake" onclick="closePreview()">✕ Retake</button>
-      <button class="action-btn btn-save" onclick="downloadPhoto()">⬇ Save Photo</button>
+      <button class="action-btn btn-close" onclick="closePreview()">← Camera</button>
+      <button class="action-btn btn-share" onclick="shareToPhotos()">📤 Save to Photos / Share</button>
+      <button class="action-btn btn-save" onclick="manualDownload()">⬇ Download</button>
     </div>
   </div>
 
@@ -338,11 +517,19 @@
     const ctx = canvas.getContext('2d');
 
     let currentStream = null;
-    let facingMode = 'environment'; // Back camera by default
+    let facingMode = 'environment';
+    let currentZoom = 1;
+    let autoSaveEnabled = true;
+    let availableBackCameras = [];
+    let activeDeviceId = null;
+
     let map = null;
     let marker = null;
     let lastGeocodedCoords = { lat: null, lon: null };
     let capturedDataUrl = '';
+    let capturedBlob = null;
+    let lastFilename = '';
+    let photoCount = 0;
 
     // State Object for All GPS Details
     const gpsData = {
@@ -357,30 +544,141 @@
       timeStr: ''
     };
 
-    // 1. Initialize Camera
-    async function startCamera() {
+    // Toggle Auto-Save Mode
+    function toggleAutoSave() {
+      autoSaveEnabled = !autoSaveEnabled;
+      const btn = document.getElementById('autoSaveToggle');
+      btn.textContent = autoSaveEnabled ? 'Auto-Save: ON' : 'Auto-Save: OFF';
+      btn.classList.toggle('active-mode', autoSaveEnabled);
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toastMsg');
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    // Enumerate iPhone Cameras (Ultra Wide, Wide, Telephoto)
+    async function detectBackCameras() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        availableBackCameras = videoDevices.filter(d => {
+          const label = d.label.toLowerCase();
+          return label.includes('back') || label.includes('rear') || label.includes('environment') || !label.includes('front');
+        });
+      } catch (e) {
+        console.warn('Could not enumerate devices:', e);
+      }
+    }
+
+    // 1. Initialize Camera with Zoom / Ultra-Wide Support
+    async function startCamera(specificDeviceId = null, targetZoom = 1) {
       if (currentStream) {
         currentStream.getTracks().forEach(track => track.stop());
       }
+
+      const constraints = {
+        audio: false,
+        video: {
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          zoom: true
+        }
+      };
+
+      if (specificDeviceId) {
+        constraints.video.deviceId = { exact: specificDeviceId };
+      } else {
+        constraints.video.facingMode = facingMode;
+      }
+
       try {
-        currentStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: facingMode,
-            width: { ideal: 1920 },
-            height: { ideal: 1080 }
-          },
-          audio: false
-        });
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
         video.srcObject = currentStream;
+
+        // Populate camera list once permissions are granted
+        if (availableBackCameras.length === 0) {
+          await detectBackCameras();
+        }
+
+        const track = currentStream.getVideoTracks()[0];
+        activeDeviceId = track.getSettings().deviceId;
+        applyHardwareZoom(track, targetZoom);
       } catch (err) {
-        alert('Camera access denied or unavailable. Please run on HTTPS or localhost and allow camera permissions.');
+        alert('Camera permission required. Please allow Camera access in Safari Settings.');
         console.error(err);
       }
     }
 
+    // Apply Hardware Zoom or Switch to Ultra-Wide Lens on iPhone 15 Pro Max
+    async function applyHardwareZoom(track, targetZoom) {
+      if (!track) return;
+      const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+
+      // Method A: Hardware Optical Zoom (Supported in modern iOS Safari triple-camera stream)
+      if (capabilities.zoom) {
+        const minZ = capabilities.zoom.min || 1;
+        const maxZ = capabilities.zoom.max || 5;
+        const clampedZoom = Math.min(Math.max(targetZoom, minZ), maxZ);
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: clampedZoom }] });
+          video.style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'none';
+          return;
+        } catch (e) {
+          console.warn('Hardware zoom constraint failed, checking lens switch:', e);
+        }
+      }
+
+      // Method B: Explicit Ultra-Wide Lens Selection if exposed as separate device on iOS
+      if (targetZoom === 0.5 && availableBackCameras.length > 1) {
+        const ultraWideCam = availableBackCameras.find(c =>
+          c.label.toLowerCase().includes('ultra') || c.label.toLowerCase().includes('0.5')
+        );
+        if (ultraWideCam && ultraWideCam.deviceId !== activeDeviceId) {
+          await startCamera(ultraWideCam.deviceId, 1);
+          return;
+        }
+      } else if (targetZoom >= 1 && availableBackCameras.length > 1) {
+        const mainWideCam = availableBackCameras.find(c =>
+          !c.label.toLowerCase().includes('ultra') && !c.label.toLowerCase().includes('tele')
+        );
+        if (mainWideCam && mainWideCam.deviceId !== activeDeviceId) {
+          await startCamera(mainWideCam.deviceId, targetZoom);
+          return;
+        }
+      }
+
+      // Fallback Digital Zoom for >1x if hardware zoom isn't exposed
+      if (targetZoom > 1) {
+        video.style.transform = facingMode === 'user' ? `scaleX(-1) scale(${targetZoom})` : `scale(${targetZoom})`;
+      } else {
+        video.style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'none';
+      }
+    }
+
+    // Handle 0.5x / 1x / 2x / 5x Lens Button Clicks
+    async function selectLens(zoomLevel) {
+      currentZoom = zoomLevel;
+      document.querySelectorAll('.lens-btn').forEach(btn => {
+        btn.classList.toggle('active', parseFloat(btn.dataset.zoom) === zoomLevel);
+      });
+
+      if (facingMode === 'user') {
+        facingMode = 'environment';
+        await startCamera(null, zoomLevel);
+        return;
+      }
+
+      const track = currentStream ? currentStream.getVideoTracks()[0] : null;
+      await applyHardwareZoom(track, zoomLevel);
+    }
+
     function switchCamera() {
       facingMode = facingMode === 'environment' ? 'user' : 'environment';
-      startCamera();
+      document.getElementById('lensSelector').style.display = facingMode === 'environment' ? 'flex' : 'none';
+      startCamera(null, 1);
     }
 
     // 2. Live Date & Time Updater
@@ -398,7 +696,7 @@
     setInterval(updateDateTime, 1000);
     updateDateTime();
 
-    // 3. Initialize Mini Map (Leaflet + Esri World Street Map)
+    // 3. Initialize Mini Map
     function initMap(lat, lon) {
       if (!map) {
         map = L.map('miniMap', {
@@ -408,7 +706,6 @@
           scrollWheelZoom: false
         }).setView([lat, lon], 16);
 
-        // Esri World Street Map supports CORS for canvas drawing
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
           crossOrigin: true,
           maxZoom: 19
@@ -428,9 +725,8 @@
       }
     }
 
-    // 4. Reverse Geocoding (Place Name, Village, City, State, Country)
+    // 4. Reverse Geocoding (Place Name, Village, City, State)
     async function fetchAddress(lat, lon, force = false) {
-      // Only re-fetch if moved more than ~30 meters unless forced
       if (!force && lastGeocodedCoords.lat !== null) {
         const dist = Math.hypot(lat - lastGeocodedCoords.lat, lon - lastGeocodedCoords.lon);
         if (dist < 0.0003) return;
@@ -439,9 +735,7 @@
       lastGeocodedCoords = { lat, lon };
       try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
-        const response = await fetch(url, {
-          headers: { 'Accept-Language': 'en' }
-        });
+        const response = await fetch(url, { headers: { 'Accept-Language': 'en' } });
         const data = await response.json();
 
         if (data && data.address) {
@@ -452,11 +746,9 @@
           const postcode = addr.postcode || '';
           const country = addr.country || '';
 
-          // Primary Place Title
           const titleParts = [localArea, city, state].filter(Boolean);
           gpsData.placeTitle = titleParts.length > 0 ? titleParts.join(', ') : (data.name || 'Pinned Location');
 
-          // Detailed Full Address
           const fullParts = [
             addr.road || addr.amenity || addr.building,
             localArea,
@@ -464,7 +756,7 @@
             state,
             postcode,
             country
-          ].filter((v, i, a) => v && a.indexOf(v) === i); // Remove duplicates
+          ].filter((v, i, a) => v && a.indexOf(v) === i);
 
           gpsData.fullAddress = fullParts.join(', ');
         } else {
@@ -472,25 +764,17 @@
           gpsData.fullAddress = data.display_name || 'Address details unavailable';
         }
       } catch (error) {
-        console.error('Geocoding error:', error);
-        gpsData.fullAddress = 'Unable to fetch street address (Check Internet)';
+        gpsData.fullAddress = 'Street address unavailable (Offline)';
       }
 
       document.getElementById('placeTitle').textContent = gpsData.placeTitle;
       document.getElementById('fullAddress').textContent = gpsData.fullAddress;
     }
 
-    function refreshAddress() {
-      if (gpsData.lat && gpsData.lon) {
-        document.getElementById('fullAddress').textContent = 'Refreshing address...';
-        fetchAddress(gpsData.lat, gpsData.lon, true);
-      }
-    }
-
     // 5. Watch High-Accuracy GPS & Altitude
     function startGPS() {
       if (!('geolocation' in navigator)) {
-        document.getElementById('gpsStatusText').textContent = 'GPS Not Supported';
+        document.getElementById('gpsStatusText').textContent = 'No GPS';
         return;
       }
 
@@ -502,30 +786,25 @@
           gpsData.altitude = altitude;
 
           document.getElementById('gpsDot').classList.add('active');
-          document.getElementById('gpsStatusText').textContent = `GPS Active (±${Math.round(accuracy)}m)`;
+          document.getElementById('gpsStatusText').textContent = `GPS ±${Math.round(accuracy)}m`;
 
           document.getElementById('latVal').textContent = `${latitude.toFixed(6)}°`;
           document.getElementById('lonVal').textContent = `${longitude.toFixed(6)}°`;
           document.getElementById('altVal').textContent =
-            altitude !== null ? `${altitude.toFixed(1)} m ASL` : 'N/A (Device Sensor)';
+            altitude !== null ? `${altitude.toFixed(1)} m ASL` : 'N/A';
 
           initMap(latitude, longitude);
           fetchAddress(latitude, longitude);
         },
         (err) => {
           document.getElementById('gpsDot').classList.remove('active');
-          document.getElementById('gpsStatusText').textContent = 'GPS Permission Needed';
-          console.warn('GPS Error:', err.message);
+          document.getElementById('gpsStatusText').textContent = 'Allow GPS';
         },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 2000,
-          timeout: 15000
-        }
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
       );
     }
 
-    // 6. Compass Direction (DeviceOrientation)
+    // 6. iOS Compass Direction
     function degToCardinal(deg) {
       const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
       return dirs[Math.round(deg / 45) % 8];
@@ -533,11 +812,9 @@
 
     function handleOrientation(event) {
       let heading = null;
-      if (event.webkitCompassHeading !== undefined) {
-        // iOS Safari
+      if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
         heading = event.webkitCompassHeading;
       } else if (event.alpha !== null) {
-        // Android Chrome
         heading = 360 - event.alpha;
       }
 
@@ -556,24 +833,17 @@
             if (state === 'granted') {
               window.addEventListener('deviceorientation', handleOrientation, true);
               document.getElementById('compassPermBtn').style.display = 'none';
+              showToast('🧭 Compass Enabled');
             }
           })
           .catch(console.error);
       } else {
-        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
         window.addEventListener('deviceorientation', handleOrientation, true);
         document.getElementById('compassPermBtn').style.display = 'none';
       }
     }
 
-    // Auto-start compass on non-iOS devices
-    if (typeof DeviceOrientationEvent === 'undefined' || typeof DeviceOrientationEvent.requestPermission !== 'function') {
-      window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-      window.addEventListener('deviceorientation', handleOrientation, true);
-      document.getElementById('compassPermBtn').style.display = 'none';
-    }
-
-    // 7. Helper: Fetch Static Map Tile Image for Canvas Watermark
+    // 7. Static Map Tile for Watermark
     function getStaticMapTile(lat, lon, zoom = 16) {
       return new Promise((resolve) => {
         if (!lat || !lon) return resolve(null);
@@ -590,7 +860,6 @@
       });
     }
 
-    // 8. Wrap Text Helper for Canvas
     function wrapText(context, text, x, y, maxWidth, lineHeight, maxLines) {
       const words = text.split(' ');
       let line = '';
@@ -612,15 +881,29 @@
       context.fillText(line.trim(), x, y);
     }
 
-    // 9. Capture Photo & Burn GPS Stamp onto Image
+    // Trigger Auto-Download on iOS Safari
+    function triggerAutoDownload(dataUrl, filename) {
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // 8. Capture Photo, Stamp GPS & Auto-Save Instantly
     async function capturePhoto() {
+      // Visual Camera Shutter Flash
+      const flashEl = document.getElementById('flashOverlay');
+      flashEl.classList.add('flash');
+      setTimeout(() => flashEl.classList.remove('flash'), 140);
+
       const vw = video.videoWidth || 1280;
       const vh = video.videoHeight || 720;
 
       canvas.width = vw;
       canvas.height = vh;
 
-      // Mirror image if using front camera
       ctx.save();
       if (facingMode === 'user') {
         ctx.translate(vw, 0);
@@ -629,7 +912,7 @@
       ctx.drawImage(video, 0, 0, vw, vh);
       ctx.restore();
 
-      // Calculate responsive stamp dimensions based on photo resolution
+      // Stamp Dimensions
       const scale = vw / 1080;
       const margin = Math.round(28 * scale);
       const boxHeight = Math.round(250 * scale);
@@ -637,8 +920,7 @@
       const boxX = margin;
       const boxY = vh - boxHeight - margin;
 
-      // Draw Semi-Transparent Stamp Background
-      ctx.fillStyle = 'rgba(12, 18, 26, 0.84)';
+      ctx.fillStyle = 'rgba(12, 18, 26, 0.85)';
       ctx.beginPath();
       ctx.roundRect(boxX, boxY, boxWidth, boxHeight, Math.round(20 * scale));
       ctx.fill();
@@ -647,7 +929,7 @@
       ctx.lineWidth = Math.max(2, Math.round(2 * scale));
       ctx.stroke();
 
-      // Draw Mini Map inside Stamp
+      // Mini Map
       const mapSize = boxHeight - Math.round(28 * scale);
       const mapX = boxX + Math.round(14 * scale);
       const mapY = boxY + Math.round(14 * scale);
@@ -665,7 +947,6 @@
         ctx.fillRect(mapX, mapY, mapSize, mapSize);
       }
 
-      // Draw Red GPS Pin on Center of Mini Map
       const pinX = mapX + mapSize / 2;
       const pinY = mapY + mapSize / 2;
       ctx.fillStyle = '#ff1744';
@@ -677,21 +958,18 @@
       ctx.stroke();
       ctx.restore();
 
-      // Draw Text Details Right of Mini Map
+      // Text Details
       const textX = mapX + mapSize + Math.round(20 * scale);
       const textMaxW = boxWidth - mapSize - Math.round(52 * scale);
 
-      // Place Title (Village / City / State)
       ctx.fillStyle = '#ffd54f';
       ctx.font = `bold ${Math.round(30 * scale)}px sans-serif`;
       ctx.fillText(gpsData.placeTitle, textX, boxY + Math.round(44 * scale), textMaxW);
 
-      // Full Address
       ctx.fillStyle = '#eceff1';
       ctx.font = `${Math.round(21 * scale)}px sans-serif`;
       wrapText(ctx, gpsData.fullAddress, textX, boxY + Math.round(78 * scale), textMaxW, Math.round(27 * scale), 2);
 
-      // Divider Line
       const lineY = boxY + Math.round(142 * scale);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
       ctx.beginPath();
@@ -699,7 +977,6 @@
       ctx.lineTo(textX + textMaxW, lineY);
       ctx.stroke();
 
-      // Metadata Grid (Lat/Lon, Altitude/Compass, Date/Time)
       ctx.font = `${Math.round(20 * scale)}px monospace`;
       const col2X = textX + textMaxW * 0.52;
 
@@ -721,9 +998,37 @@
       ctx.fillText(dateText, textX, boxY + Math.round(232 * scale));
       ctx.fillText(timeText, col2X, boxY + Math.round(232 * scale));
 
-      // Output Final Stamped Image
+      // Generate Image & Blob
       capturedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      canvas.toBlob((blob) => { capturedBlob = blob; }, 'image/jpeg', 0.95);
+
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
+      lastFilename = `GPS_${stamp}.jpg`;
+
+      // Update Bottom-Left Thumbnail
+      photoCount++;
+      const thumbImg = document.getElementById('lastThumbImg');
+      thumbImg.src = capturedDataUrl;
+      thumbImg.style.display = 'block';
+      document.getElementById('thumbPlaceholder').style.display = 'none';
+      const badge = document.getElementById('photoCountBadge');
+      badge.textContent = photoCount;
+      badge.style.display = 'block';
+
+      // Auto-Save Immediately without interrupting camera
+      if (autoSaveEnabled) {
+        triggerAutoDownload(capturedDataUrl, lastFilename);
+        showToast('✓ Saved to Downloads!');
+      } else {
+        openLastPhoto();
+      }
+    }
+
+    function openLastPhoto() {
+      if (!capturedDataUrl) return;
       document.getElementById('capturedImage').src = capturedDataUrl;
+      document.getElementById('modalFilename').textContent = lastFilename;
       document.getElementById('previewModal').classList.add('open');
     }
 
@@ -731,16 +1036,33 @@
       document.getElementById('previewModal').classList.remove('open');
     }
 
-    function downloadPhoto() {
-      const link = document.createElement('a');
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      link.download = `GPS_Photo_${timestamp}.jpg`;
-      link.href = capturedDataUrl;
-      link.click();
+    function manualDownload() {
+      if (capturedDataUrl) {
+        triggerAutoDownload(capturedDataUrl, lastFilename);
+        showToast('✓ Downloaded!');
+      }
     }
 
-    // Initialize App
-    startCamera();
+    // iOS Native Share Sheet -> "Save Image" directly into Apple Photos Gallery
+    async function shareToPhotos() {
+      if (!capturedBlob) return;
+      const file = new File([capturedBlob], lastFilename, { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'GPS Stamped Photo'
+          });
+        } catch (err) {
+          console.log('Share dismissed:', err);
+        }
+      } else {
+        manualDownload();
+      }
+    }
+
+    // Start App
+    startCamera(null, 1);
     startGPS();
   </script>
 </body>
