@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GPS Map Camera</title>
+  <!-- Leaflet CSS for Interactive Mini Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: #000;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* Camera Viewport Container */
+    .camera-wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: #111;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Top Status Bar */
+    .top-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .badge {
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ff4444;
+    }
+    .dot.active {
+      background: #00e676;
+      box-shadow: 0 0 8px #00e676;
+    }
+
+    .compass-btn {
+      pointer-events: auto;
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    /* Live GPS Stamp Overlay (Matches captured output) */
+    .gps-overlay {
+      position: absolute;
+      bottom: 14px;
+      left: 12px;
+      right: 12px;
+      background: rgba(15, 20, 28, 0.82);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      gap: 10px;
+      z-index: 15;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Mini Map Box */
+    .mini-map-box {
+      width: 95px;
+      height: 115px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+      position: relative;
+      background: #222;
+    }
+
+    #miniMap {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Hide Leaflet attribution inside tiny box to keep stamp clean */
+    .leaflet-control-attribution,
+    .leaflet-control-zoom {
+      display: none !important;
+    }
+
+    /* Details Text Area */
+    .gps-details {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 11.5px;
+      line-height: 1.35;
+      overflow: hidden;
+    }
+
+    .loc-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffd54f;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .loc-address {
+      color: #e0e0e0;
+      font-size: 11px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 8px;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 10.5px;
+      color: #cfd8dc;
+    }
+
+    .meta-item span {
+      color: #90a4ae;
+      font-weight: 600;
+    }
+
+    /* Bottom Camera Controls */
+    .controls {
+      height: 95px;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding: 0 20px;
+      border-top: 1px solid #222;
+    }
+
+    .ctrl-btn {
+      background: #1e1e1e;
+      color: #fff;
+      border: 1px solid #333;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .capture-btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: #fff;
+      border: 4px solid #666;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    .capture-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Preview Modal after Photo Capture */
+    .preview-modal {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+    }
+
+    .preview-modal.open {
+      display: flex;
+    }
+
+    .preview-img-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .preview-img-container img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+      box-shadow: 0 0 25px rgba(255, 255, 255, 0.1);
+    }
+
+    .preview-actions {
+      height: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      background: #111;
+      border-top: 1px solid #222;
+    }
+
+    .action-btn {
+      padding: 12px 24px;
+      border-radius: 25px;
+      font-size: 14px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+
+    .btn-retake {
+      background: #333;
+      color: #fff;
+    }
+
+    .btn-save {
+      background: #00c853;
+      color: #000;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="camera-wrapper">
+    <video id="video" autoplay playsinline muted></video>
+
+    <!-- Top Status -->
+    <div class="top-bar">
+      <div class="badge">
+        <div class="dot" id="gpsDot"></div>
+        <span id="gpsStatusText">Acquiring GPS...</span>
+      </div>
+      <button class="compass-btn" id="compassPermBtn" onclick="requestCompassPermission()">🧭 Enable Compass</button>
+    </div>
+
+    <!-- Live Stamp Overlay -->
+    <div class="gps-overlay">
+      <div class="mini-map-box">
+        <div id="miniMap"></div>
+      </div>
+      <div class="gps-details">
+        <div>
+          <div class="loc-title" id="placeTitle">Detecting Location...</div>
+          <div class="loc-address" id="fullAddress">Waiting for GPS coordinates & address...</div>
+        </div>
+        <div class="meta-grid">
+          <div class="meta-item"><span>Lat:</span> <b id="latVal">--</b></div>
+          <div class="meta-item"><span>Lon:</span> <b id="lonVal">--</b></div>
+          <div class="meta-item"><span>Alt:</span> <b id="altVal">--</b></div>
+          <div class="meta-item"><span>Compass:</span> <b id="compVal">--</b></div>
+          <div class="meta-item"><span>Date:</span> <b id="dateVal">--</b></div>
+          <div class="meta-item"><span>Time:</span> <b id="timeVal">--</b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Camera Controls -->
+  <div class="controls">
+    <button class="ctrl-btn" onclick="switchCamera()" title="Switch Camera">🔄</button>
+    <button class="capture-btn" onclick="capturePhoto()" title="Take Photo"></button>
+    <button class="ctrl-btn" onclick="refreshAddress()" title="Refresh Location">📍</button>
+  </div>
+
+  <!-- Captured Photo Preview Modal -->
+  <div class="preview-modal" id="previewModal">
+    <div class="preview-img-container">
+      <img id="capturedImage" alt="GPS Stamped Photo" />
+    </div>
+    <div class="preview-actions">
+      <button class="action-btn btn-retake" onclick="closePreview()">✕ Retake</button>
+      <button class="action-btn btn-save" onclick="downloadPhoto()">⬇ Save Photo</button>
+    </div>
+  </div>
+
+  <!-- Hidden Canvas for Final Image Rendering -->
+  <canvas id="canvas" style="display:none;"></canvas>
+
+  <!-- Leaflet JS for Map -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let currentStream = null;
+    let facingMode = 'environment'; // Back camera by default
+    let map = null;
+    let marker = null;
+    let lastGeocodedCoords = { lat: null, lon: null };
+    let capturedDataUrl = '';
+
+    // State Object for All GPS Details
+    const gpsData = {
+      lat: null,
+      lon: null,
+      altitude: null,
+      heading: null,
+      cardinal: '--',
+      placeTitle: 'Location Unavailable',
+      fullAddress: 'Fetching address...',
+      dateStr: '',
+      timeStr: ''
+    };
+
+    // 1. Initialize Camera
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: facingMode,
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          audio: false
+        });
+        video.srcObject = currentStream;
+      } catch (err) {
+        alert('Camera access denied or unavailable. Please run on HTTPS or localhost and allow camera permissions.');
+        console.error(err);
+      }
+    }
+
+    function switchCamera() {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    }
+
+    // 2. Live Date & Time Updater
+    function updateDateTime() {
+      const now = new Date();
+      const dateOptions = { day: '2-digit', month: 'short', year: 'numeric' };
+      const timeOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true };
+
+      gpsData.dateStr = now.toLocaleDateString('en-IN', dateOptions);
+      gpsData.timeStr = now.toLocaleTimeString('en-IN', timeOptions);
+
+      document.getElementById('dateVal').textContent = gpsData.dateStr;
+      document.getElementById('timeVal').textContent = gpsData.timeStr;
+    }
+    setInterval(updateDateTime, 1000);
+    updateDateTime();
+
+    // 3. Initialize Mini Map (Leaflet + Esri World Street Map)
+    function initMap(lat, lon) {
+      if (!map) {
+        map = L.map('miniMap', {
+          zoomControl: false,
+          attributionControl: false,
+          dragging: false,
+          scrollWheelZoom: false
+        }).setView([lat, lon], 16);
+
+        // Esri World Street Map supports CORS for canvas drawing
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          crossOrigin: true,
+          maxZoom: 19
+        }).addTo(map);
+
+        marker = L.circleMarker([lat, lon], {
+          radius: 6,
+          fillColor: '#ff1744',
+          color: '#ffffff',
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 1
+        }).addTo(map);
+      } else {
+        map.setView([lat, lon], 16);
+        marker.setLatLng([lat, lon]);
+      }
+    }
+
+    // 4. Reverse Geocoding (Place Name, Village, City, State, Country)
+    async function fetchAddress(lat, lon, force = false) {
+      // Only re-fetch if moved more than ~30 meters unless forced
+      if (!force && lastGeocodedCoords.lat !== null) {
+        const dist = Math.hypot(lat - lastGeocodedCoords.lat, lon - lastGeocodedCoords.lon);
+        if (dist < 0.0003) return;
+      }
+
+      lastGeocodedCoords = { lat, lon };
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
+        const response = await fetch(url, {
+          headers: { 'Accept-Language': 'en' }
+        });
+        const data = await response.json();
+
+        if (data && data.address) {
+          const addr = data.address;
+          const localArea = addr.village || addr.suburb || addr.neighbourhood || addr.town || addr.hamlet || '';
+          const city = addr.city || addr.town || addr.county || addr.state_district || '';
+          const state = addr.state || '';
+          const postcode = addr.postcode || '';
+          const country = addr.country || '';
+
+          // Primary Place Title
+          const titleParts = [localArea, city, state].filter(Boolean);
+          gpsData.placeTitle = titleParts.length > 0 ? titleParts.join(', ') : (data.name || 'Pinned Location');
+
+          // Detailed Full Address
+          const fullParts = [
+            addr.road || addr.amenity || addr.building,
+            localArea,
+            city,
+            state,
+            postcode,
+            country
+          ].filter((v, i, a) => v && a.indexOf(v) === i); // Remove duplicates
+
+          gpsData.fullAddress = fullParts.join(', ');
+        } else {
+          gpsData.placeTitle = `Lat ${lat.toFixed(4)}, Lon ${lon.toFixed(4)}`;
+          gpsData.fullAddress = data.display_name || 'Address details unavailable';
+        }
+      } catch (error) {
+        console.error('Geocoding error:', error);
+        gpsData.fullAddress = 'Unable to fetch street address (Check Internet)';
+      }
+
+      document.getElementById('placeTitle').textContent = gpsData.placeTitle;
+      document.getElementById('fullAddress').textContent = gpsData.fullAddress;
+    }
+
+    function refreshAddress() {
+      if (gpsData.lat && gpsData.lon) {
+        document.getElementById('fullAddress').textContent = 'Refreshing address...';
+        fetchAddress(gpsData.lat, gpsData.lon, true);
+      }
+    }
+
+    // 5. Watch High-Accuracy GPS & Altitude
+    function startGPS() {
+      if (!('geolocation' in navigator)) {
+        document.getElementById('gpsStatusText').textContent = 'GPS Not Supported';
+        return;
+      }
+
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, altitude, accuracy } = pos.coords;
+          gpsData.lat = latitude;
+          gpsData.lon = longitude;
+          gpsData.altitude = altitude;
+
+          document.getElementById('gpsDot').classList.add('active');
+          document.getElementById('gpsStatusText').textContent = `GPS Active (±${Math.round(accuracy)}m)`;
+
+          document.getElementById('latVal').textContent = `${latitude.toFixed(6)}°`;
+          document.getElementById('lonVal').textContent = `${longitude.toFixed(6)}°`;
+          document.getElementById('altVal').textContent =
+            altitude !== null ? `${altitude.toFixed(1)} m ASL` : 'N/A (Device Sensor)';
+
+          initMap(latitude, longitude);
+          fetchAddress(latitude, longitude);
+        },
+        (err) => {
+          document.getElementById('gpsDot').classList.remove('active');
+          document.getElementById('gpsStatusText').textContent = 'GPS Permission Needed';
+          console.warn('GPS Error:', err.message);
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 2000,
+          timeout: 15000
+        }
+      );
+    }
+
+    // 6. Compass Direction (DeviceOrientation)
+    function degToCardinal(deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function handleOrientation(event) {
+      let heading = null;
+      if (event.webkitCompassHeading !== undefined) {
+        // iOS Safari
+        heading = event.webkitCompassHeading;
+      } else if (event.alpha !== null) {
+        // Android Chrome
+        heading = 360 - event.alpha;
+      }
+
+      if (heading !== null && !isNaN(heading)) {
+        heading = Math.round((heading + 360) % 360);
+        gpsData.heading = heading;
+        gpsData.cardinal = degToCardinal(heading);
+        document.getElementById('compVal').textContent = `${heading}° ${gpsData.cardinal}`;
+      }
+    }
+
+    function requestCompassPermission() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then(state => {
+            if (state === 'granted') {
+              window.addEventListener('deviceorientation', handleOrientation, true);
+              document.getElementById('compassPermBtn').style.display = 'none';
+            }
+          })
+          .catch(console.error);
+      } else {
+        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+        window.addEventListener('deviceorientation', handleOrientation, true);
+        document.getElementById('compassPermBtn').style.display = 'none';
+      }
+    }
+
+    // Auto-start compass on non-iOS devices
+    if (typeof DeviceOrientationEvent === 'undefined' || typeof DeviceOrientationEvent.requestPermission !== 'function') {
+      window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+      window.addEventListener('deviceorientation', handleOrientation, true);
+      document.getElementById('compassPermBtn').style.display = 'none';
+    }
+
+    // 7. Helper: Fetch Static Map Tile Image for Canvas Watermark
+    function getStaticMapTile(lat, lon, zoom = 16) {
+      return new Promise((resolve) => {
+        if (!lat || !lon) return resolve(null);
+        const n = Math.pow(2, zoom);
+        const xtile = Math.floor(((lon + 180) / 360) * n);
+        const latRad = (lat * Math.PI) / 180;
+        const ytile = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+
+        const img = new Image();
+        img.crossOrigin = 'Anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${zoom}/${ytile}/${xtile}`;
+      });
+    }
+
+    // 8. Wrap Text Helper for Canvas
+    function wrapText(context, text, x, y, maxWidth, lineHeight, maxLines) {
+      const words = text.split(' ');
+      let line = '';
+      let lineCount = 0;
+
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + ' ';
+        const metrics = context.measureText(testLine);
+        if (metrics.width > maxWidth && n > 0) {
+          context.fillText(line.trim(), x, y);
+          line = words[n] + ' ';
+          y += lineHeight;
+          lineCount++;
+          if (lineCount >= maxLines - 1) break;
+        } else {
+          line = testLine;
+        }
+      }
+      context.fillText(line.trim(), x, y);
+    }
+
+    // 9. Capture Photo & Burn GPS Stamp onto Image
+    async function capturePhoto() {
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+
+      canvas.width = vw;
+      canvas.height = vh;
+
+      // Mirror image if using front camera
+      ctx.save();
+      if (facingMode === 'user') {
+        ctx.translate(vw, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(video, 0, 0, vw, vh);
+      ctx.restore();
+
+      // Calculate responsive stamp dimensions based on photo resolution
+      const scale = vw / 1080;
+      const margin = Math.round(28 * scale);
+      const boxHeight = Math.round(250 * scale);
+      const boxWidth = vw - margin * 2;
+      const boxX = margin;
+      const boxY = vh - boxHeight - margin;
+
+      // Draw Semi-Transparent Stamp Background
+      ctx.fillStyle = 'rgba(12, 18, 26, 0.84)';
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxWidth, boxHeight, Math.round(20 * scale));
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.lineWidth = Math.max(2, Math.round(2 * scale));
+      ctx.stroke();
+
+      // Draw Mini Map inside Stamp
+      const mapSize = boxHeight - Math.round(28 * scale);
+      const mapX = boxX + Math.round(14 * scale);
+      const mapY = boxY + Math.round(14 * scale);
+
+      const tileImg = await getStaticMapTile(gpsData.lat, gpsData.lon, 16);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(mapX, mapY, mapSize, mapSize, Math.round(12 * scale));
+      ctx.clip();
+
+      if (tileImg) {
+        ctx.drawImage(tileImg, mapX, mapY, mapSize, mapSize);
+      } else {
+        ctx.fillStyle = '#263238';
+        ctx.fillRect(mapX, mapY, mapSize, mapSize);
+      }
+
+      // Draw Red GPS Pin on Center of Mini Map
+      const pinX = mapX + mapSize / 2;
+      const pinY = mapY + mapSize / 2;
+      ctx.fillStyle = '#ff1744';
+      ctx.beginPath();
+      ctx.arc(pinX, pinY, Math.round(10 * scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.round(3 * scale);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw Text Details Right of Mini Map
+      const textX = mapX + mapSize + Math.round(20 * scale);
+      const textMaxW = boxWidth - mapSize - Math.round(52 * scale);
+
+      // Place Title (Village / City / State)
+      ctx.fillStyle = '#ffd54f';
+      ctx.font = `bold ${Math.round(30 * scale)}px sans-serif`;
+      ctx.fillText(gpsData.placeTitle, textX, boxY + Math.round(44 * scale), textMaxW);
+
+      // Full Address
+      ctx.fillStyle = '#eceff1';
+      ctx.font = `${Math.round(21 * scale)}px sans-serif`;
+      wrapText(ctx, gpsData.fullAddress, textX, boxY + Math.round(78 * scale), textMaxW, Math.round(27 * scale), 2);
+
+      // Divider Line
+      const lineY = boxY + Math.round(142 * scale);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.beginPath();
+      ctx.moveTo(textX, lineY);
+      ctx.lineTo(textX + textMaxW, lineY);
+      ctx.stroke();
+
+      // Metadata Grid (Lat/Lon, Altitude/Compass, Date/Time)
+      ctx.font = `${Math.round(20 * scale)}px monospace`;
+      const col2X = textX + textMaxW * 0.52;
+
+      const latText = gpsData.lat !== null ? `Lat: ${gpsData.lat.toFixed(6)}°` : 'Lat: --';
+      const lonText = gpsData.lon !== null ? `Lon: ${gpsData.lon.toFixed(6)}°` : 'Lon: --';
+      const altText = gpsData.altitude !== null ? `Alt: ${gpsData.altitude.toFixed(1)}m ASL` : 'Alt: N/A';
+      const compText = gpsData.heading !== null ? `Compass: ${gpsData.heading}° ${gpsData.cardinal}` : 'Compass: --';
+      const dateText = `Date: ${gpsData.dateStr}`;
+      const timeText = `Time: ${gpsData.timeStr}`;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(latText, textX, boxY + Math.round(172 * scale));
+      ctx.fillText(lonText, col2X, boxY + Math.round(172 * scale));
+
+      ctx.fillText(altText, textX, boxY + Math.round(202 * scale));
+      ctx.fillText(compText, col2X, boxY + Math.round(202 * scale));
+
+      ctx.fillStyle = '#80cbc4';
+      ctx.fillText(dateText, textX, boxY + Math.round(232 * scale));
+      ctx.fillText(timeText, col2X, boxY + Math.round(232 * scale));
+
+      // Output Final Stamped Image
+      capturedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      document.getElementById('capturedImage').src = capturedDataUrl;
+      document.getElementById('previewModal').classList.add('open');
+    }
+
+    function closePreview() {
+      document.getElementById('previewModal').classList.remove('open');
+    }
+
+    function downloadPhoto() {
+      const link = document.createElement('a');
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      link.download = `GPS_Photo_${timestamp}.jpg`;
+      link.href = capturedDataUrl;
+      link.click();
+    }
+
+    // Initialize App
+    startCamera();
+    startGPS();
+  </script>
+</body>
+</html>
